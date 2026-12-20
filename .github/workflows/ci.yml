@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+          components: clippy
+
+      - name: Kernel info
+        run: |
+          uname -a
+          cat /sys/kernel/security/lsm || true
+          echo
+          cat /proc/sys/kernel/yama/ptrace_scope || true
+
+      - name: Allow ptrace between sibling processes
+        run: sudo sysctl kernel.yama.ptrace_scope=0
+
+      - name: Build static binary
+        run: cargo build --release --target x86_64-unknown-linux-musl
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Build tests
+        run: cargo test --no-run
+
+      - name: Run tests as root
+        run: sudo -E env "PATH=$PATH" "HOME=$HOME" cargo test -- --test-threads=4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockpid-x86_64-linux
+          path: target/x86_64-unknown-linux-musl/release/lockpid
